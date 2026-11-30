@@ -4192,6 +4192,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(window.UDAuth)hook();else window.addEventListener('udauth-loaded',hook,{once:true});
 });
 const APP_CHANGELOG=[
+  ['1.28.2','2026-11-30',['BOQ ปร.3 ค่าใช้จ่ายพิเศษ: รายการที่ผูกราคาสืบใช้ราคารวม VAT — ราคาเสนอรวม VAT ใช้ตามนั้น ไม่รวม VAT บวก 7% (เดิมหัก VAT ออกแล้วไม่บวกกลับ ยอดขาด 7%)','BOQ ปร.2 ครุภัณฑ์: เพิ่มคำอธิบายว่าราคาต่อหน่วยแสดงแบบไม่รวม VAT และบวก VAT ในแบบสรุป ปร.2(ก)']],
   ['1.28.1','2026-11-30',['ราคาวัสดุ: ท่อเหล็กกลวง/ท่อเหล็กดำจากพาณิชย์ (ราคาต่อท่อน ชื่อไม่ระบุน้ำหนัก) แปลงเป็นราคาต่อ กก. ได้แล้ว — คิดน้ำหนักต่อท่อนจากสูตร มอก.107 (เช่น 2"×2"×2.3 ยาว 6 ม. = 3.34 × 6 = 20.04 กก.) และแสดงวิธีคิดในที่มาของราคา','ราคาวัสดุ: รายการที่ระบุน้ำหนักเป็นช่วง (เช่น 30 -33 กก.) ไม่ใช้น้ำหนักนั้นแปลงราคา']],
   ['1.28.0','2026-11-30',['ถอดปริมาณ: ชนิดบรรทัด "ทาสีโครงสร้างเหล็ก" = ความยาวสุทธิของเหล็กรูปพรรณที่เลือก × พื้นที่ผิวต่อเมตร ได้เป็น ตร.ม. — ท่อตามตาราง มอก.107 คิดพื้นที่ผิวให้เอง (เส้นรอบรูปนอก) · เหล็ก "อื่น ๆ" ระบุพื้นที่ผิว ตร.ม./ม. เพิ่ม']],
   ['1.27.0','2026-11-30',['ถอดปริมาณ: ชนิดบรรทัด "ลวดผูกเหล็ก" = 0.03 × น้ำหนักเหล็กเสริมหลังเผื่อ (ตามหลักเกณฑ์ 2569: 30 กก. ต่อเหล็ก 1,000 กก.) เลือกบรรทัดเหล็กในกลุ่มที่จะคิดได้ — ตั้งต้นคิดจากเหล็กเสริมทุกบรรทัดในกลุ่ม','ถอดปริมาณ: ชนิดบรรทัด "ไม้ค้ำยัน" = 1.5 ต้น ต่อความยาวท้องคาน 1 ม. หรือพื้นที่ท้องพื้น 1 ตร.ม. เลือกบรรทัดที่ใช้คิดในกลุ่มเดียวกัน']],
@@ -4481,7 +4482,10 @@ function boqSvResolve(key){
   if(!key||typeof sv==='undefined')return null;
   const it=sv.items.find(i=>i.key===key);if(!it)return null;
   const q=Survey.summary(it);if(q.price===null)return null;
-  return {price:q.price,n:q.n,name:it.name,unit:it.unit,src:Survey.srcText(it)};
+  /* gross = ราคารวม VAT ของรายที่เลือก: เสนอรวม VAT ใช้ตามนั้น · ไม่รวม VAT × 1.07 (ใช้กับ ปร.3 — Earth 30 พ.ย. 2569) */
+  const bq0=q.best,f=+(bq0&&bq0.factor||1),p=+(bq0&&bq0.price);
+  const gross=p>0&&f>0?BoqCalc.r2((bq0.vat?p:p*(1+BQ_VAT))/f):null;
+  return {price:q.price,gross,vat:!!(bq0&&bq0.vat),n:q.n,name:it.name,unit:it.unit,src:Survey.srcText(it)};
 }
 function boqPr2Row(x){
   const r2=BoqCalc.r2,q=r2(+x.qty||0),eq=r2(q*r2(+x.price||0)),inst=r2(q*r2(+x.install||0));
@@ -4509,7 +4513,7 @@ function boqCompute(b){
     const c=x.svkey_i&&boqSvResolve(x.svkey_i);if(c)x.install=r2(c.price);
   });
   (b.pr3||[]).forEach(x=>{
-    const a=x.svkey&&boqSvResolve(x.svkey);if(a)x.price=r2(a.price);
+    const a=x.svkey&&boqSvResolve(x.svkey);if(a)x.price=r2(a.gross!==null?a.gross:a.price*(1+BQ_VAT));   /* ปร.3 ไม่ผ่าน Factor F — ใช้ราคารวม VAT */
     if(x.svkey)x.amount=r2(r2(+x.qty||0)*r2(+x.price||0));
   });
   const p2=(b.pr2||[]).map(boqPr2Row);
@@ -5274,7 +5278,7 @@ function boqPr23Html(b){
     const unitWarn=a&&x.unit&&Survey.normUnit(a.unit)!==Survey.normUnit(x.unit)?`<div class="bq-warn"><i class="ic ic-warn"></i> หน่วยสืบ (${esc(a.unit)}) ไม่ตรงหน่วยแถว (${esc(x.unit)})</div>`:'';
     const few=a&&a.n<Survey.MIN_Q?`<div class="bq-warn"><i class="ic ic-warn"></i> สืบ ${a.n} ราย (ไม่ครบ ${Survey.MIN_Q})</div>`:'';
     const shown=field==='amount'?x.amount:x[field];
-    return `<div class="bq-pri"><span data-c="${field==='amount'?'p3amt':''}">${bqF2(shown)}</span><span class="bq-lnk" data-act="${act}">ราคาสืบ</span></div><div class="bq-src">${a?esc(a.src||a.name)+(field==='amount'?' · '+bqF2(x.price)+' บาท/หน่วย × '+esc(x.qty):''):'<span class="bq-warn"><i class="ic ic-warn"></i> หาราคาสืบไม่พบ — ใช้ราคาที่บันทึกไว้ล่าสุด</span>'}</div>${unitWarn}${few}`;
+    return `<div class="bq-pri"><span data-c="${field==='amount'?'p3amt':''}">${bqF2(shown)}</span><span class="bq-lnk" data-act="${act}">ราคาสืบ</span></div><div class="bq-src">${a?esc(a.src||a.name)+(field==='amount'?' · '+bqF2(x.price)+' บาท/หน่วย'+(a.vat?' (ราคาเสนอรวม VAT)':' (ราคาเสนอไม่รวม VAT + 7%)')+' × '+esc(x.qty):''):'<span class="bq-warn"><i class="ic ic-warn"></i> หาราคาสืบไม่พบ — ใช้ราคาที่บันทึกไว้ล่าสุด</span>'}</div>${unitWarn}${few}`;
   };
   const r2h=(x,i)=>`<tr data-pk="pr2:${esc(x.key)}"><td style="color:var(--text3)">${i+1}</td>
     <td><input class="bq-in" data-pf="name" value="${esc(x.name||'')}" placeholder="ชื่อครุภัณฑ์"></td>
@@ -5290,11 +5294,11 @@ function boqPr23Html(b){
     <td>${x.svkey?svCell(x,x.svkey,'amount','p3sv'):`<input class="bq-in n" type="number" step="any" min="0" data-pf="amount" value="${esc(n2(x.amount))}"><div><span class="bq-lnk" data-act="p3sv">ผูกราคาสืบ</span></div>`}</td>
     <td><input class="bq-in" data-pf="note" value="${esc(x.note||'')}" placeholder="เหตุผล/หมายเหตุ"></td>
     <td><span class="bq-lnk" style="color:var(--red)" data-act="delp" title="ลบ"><i class="ic ic-x"></i></span></td></tr>`;
-  return `<div class="bq-card" style="margin-top:14px"><div style="font-size:15px;font-weight:700;margin-bottom:4px">ปร.2 ค่าครุภัณฑ์จัดซื้อ <span style="font-size:11px;font-weight:400;color:var(--text3)">ราคาต่อหน่วยกรอกแบบ <b>ไม่รวม VAT</b> — ระบบบวก VAT 7% ให้ในแบบสรุป ปร.2(ก)</span></div>
+  return `<div class="bq-card" style="margin-top:14px"><div style="font-size:15px;font-weight:700;margin-bottom:4px">ปร.2 ค่าครุภัณฑ์จัดซื้อ <span style="font-size:11px;font-weight:400;color:var(--text3)">ราคาต่อหน่วยแสดงแบบ <b>ไม่รวม VAT</b> ตามแบบฟอร์ม — ระบบบวก VAT 7% ให้ในแบบสรุป ปร.2(ก) · ราคาสืบที่เสนอรวม VAT ระบบหัก VAT ออกก่อนแล้วบวกกลับ ยอดรวมเท่าราคาที่เสนอ (ต่างได้ไม่เกินหลักสตางค์จากการปัด)</span></div>
     <div class="bq-tw"><table class="bq-tbl"><thead><tr><th style="width:34px">#</th><th style="min-width:200px">รายการ</th><th class="r" style="width:80px">จำนวน</th><th style="width:70px">หน่วย</th><th class="r">ค่าครุภัณฑ์/หน่วย</th><th class="r">จำนวนเงิน</th><th class="r">ค่าติดตั้ง/หน่วย</th><th class="r">ค่าติดตั้ง</th><th class="r">รวม</th><th style="width:30px"></th></tr></thead>
     <tbody>${b.pr2.map(r2h).join('')||'<tr><td colspan="10" style="color:var(--text3);padding:10px">ไม่มี — ถ้าโครงการไม่มีครุภัณฑ์จัดซื้อ ข้ามได้</td></tr>'}</tbody></table></div>
     <div style="margin-top:6px"><span class="bq-lnk" data-act="addp2">+ เพิ่มครุภัณฑ์</span></div></div>
-  <div class="bq-card" style="margin-top:14px"><div style="font-size:15px;font-weight:700;margin-bottom:4px">ปร.3 ค่าใช้จ่ายพิเศษตามข้อกำหนด <span style="font-size:11px;font-weight:400;color:var(--text3)">จำนวนเงินรวมค่าก่อสร้างแล้ว (กรอกตามที่คำนวณไว้)</span></div>
+  <div class="bq-card" style="margin-top:14px"><div style="font-size:15px;font-weight:700;margin-bottom:4px">ปร.3 ค่าใช้จ่ายพิเศษตามข้อกำหนด <span style="font-size:11px;font-weight:400;color:var(--text3)">จำนวนเงิน<b>รวม VAT</b> (ไม่ผ่าน Factor F) — ผูกราคาสืบ: ราคาเสนอรวม VAT ใช้ตามนั้น ไม่รวม VAT ระบบบวก 7% ให้</span></div>
     <div class="bq-tw"><table class="bq-tbl"><thead><tr><th style="width:34px">#</th><th style="min-width:240px">รายการ</th><th class="r" style="width:80px">จำนวน</th><th style="width:70px">หน่วย</th><th class="r">ค่าใช้จ่ายรวม</th><th style="min-width:180px">เหตุผล/หมายเหตุ</th><th style="width:30px"></th></tr></thead>
     <tbody>${b.pr3.map(r3h).join('')||'<tr><td colspan="7" style="color:var(--text3);padding:10px">ไม่มี — ถ้าไม่มีค่าใช้จ่ายพิเศษ ข้ามได้</td></tr>'}</tbody></table></div>
     <datalist id="bq-pr3-list">${BQ_PR3_TPL.map(t=>`<option value="${esc(t)}">`).join('')}</datalist>
