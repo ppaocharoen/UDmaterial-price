@@ -4192,6 +4192,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(window.UDAuth)hook();else window.addEventListener('udauth-loaded',hook,{once:true});
 });
 const APP_CHANGELOG=[
+  ['1.28.0','2026-11-30',['ถอดปริมาณ: ชนิดบรรทัด "ทาสีโครงสร้างเหล็ก" = ความยาวสุทธิของเหล็กรูปพรรณที่เลือก × พื้นที่ผิวต่อเมตร ได้เป็น ตร.ม. — ท่อตามตาราง มอก.107 คิดพื้นที่ผิวให้เอง (เส้นรอบรูปนอก) · เหล็ก "อื่น ๆ" ระบุพื้นที่ผิว ตร.ม./ม. เพิ่ม']],
   ['1.27.0','2026-11-30',['ถอดปริมาณ: ชนิดบรรทัด "ลวดผูกเหล็ก" = 0.03 × น้ำหนักเหล็กเสริมหลังเผื่อ (ตามหลักเกณฑ์ 2569: 30 กก. ต่อเหล็ก 1,000 กก.) เลือกบรรทัดเหล็กในกลุ่มที่จะคิดได้ — ตั้งต้นคิดจากเหล็กเสริมทุกบรรทัดในกลุ่ม','ถอดปริมาณ: ชนิดบรรทัด "ไม้ค้ำยัน" = 1.5 ต้น ต่อความยาวท้องคาน 1 ม. หรือพื้นที่ท้องพื้น 1 ตร.ม. เลือกบรรทัดที่ใช้คิดในกลุ่มเดียวกัน']],
   ['1.26.1','2026-11-27',['ถอดปริมาณ: เหล็กรูปพรรณปัดขึ้นเป็นท่อนเต็มเสมอ (ยาวรวมเผื่อแล้ว ÷ 6 ม. ได้ 6.387 ท่อน → คิด 7 ท่อน) แล้วแปลงเป็น กก.']],
   ['1.26.0','2026-11-27',['ถอดปริมาณ: ชนิดบรรทัดจัดหมวด (ปริมาณทั่วไป / เหล็กเสริม / เหล็กรูปพรรณ) · เพิ่มเหล็กรูปพรรณ ท่อกลม ท่อเหลี่ยมจัตุรัส ท่อเหลี่ยมผืนผ้า ตามตาราง มอก.107-2566 (JIS G 3444 / G 3466) เลือกขนาดแล้วใช้ กก./ม. ตามตาราง และแบบ "อื่น ๆ" ระบุหน้าตัดกับ กก./ม. เอง','เหล็กรูปพรรณคิดตามหลักเกณฑ์ราคากลาง: ความยาวรวมต่อหน้าตัด × (1 + เผื่อ 3%) ปัดเป็นท่อน 6 ม. แล้วคูณ กก./ม. — แสดงวิธีคิดในหน้า BOQ และชีต Excel']],
@@ -5700,7 +5701,7 @@ function boqMoveRow(b,r,dest){
   const n=document.querySelector('#bq-body tr[data-k="'+CSS.escape(r.key)+'"]');if(n){n.scrollIntoView({block:'center',behavior:'smooth'});n.style.outline='2px solid var(--accent2)';setTimeout(()=>{n.style.outline='';},1600);}
 }
 /* % เผื่อของบรรทัดต้นทาง (ลวดผูกเหล็กคิดจากเหล็กหลังเผื่อ) = % เผื่อของรายการ BOQ ที่บรรทัดนั้นผูก */
-function tkOpt(b){return {wasteOf:x=>{const r=x&&x.row&&b&&b.rows.find(z=>z.key===x.row);return r&&r.waste!==undefined&&r.waste!==''&&isFinite(+r.waste)?+r.waste:undefined;}};}
+function tkOpt(b){return {perOf:x=>{if(!x||!x.st)return undefined;if(x.st.key&&x.st.key!=='custom'){const t=SteelTab.find(x.st.key);if(t)return t.per;}return x.st.per;},wasteOf:x=>{const r=x&&x.row&&b&&b.rows.find(z=>z.key===x.row);return r&&r.waste!==undefined&&r.waste!==''&&isFinite(+r.waste)?+r.waste:undefined;}};}
 function tkGet(b){b.takeoff=b.takeoff&&Array.isArray(b.takeoff.groups)?b.takeoff:{groups:[]};return b.takeoff;}
 function tkSync(b){
   const T=Takeoff.rowTotals(b.takeoff||{groups:[]},tkOpt(b));
@@ -5757,10 +5758,10 @@ function tkGroupHtml(g,b){
       +(r&&r.group_code!==g.dest?`<option value="${esc(r.key)}" selected>${esc(r.group_code)} ${esc(r.name)} (คนละหมวด)</option>`:'')
       +(l.row&&!r?`<option value="${esc(l.row)}" selected>(รายการถูกลบ)</option>`:'')
       +(g.dest&&destOk?`<option value="__new">+ สร้างรายการใหม่ในหมวด ${esc(g.dest)}…</option>`:'');
-    const unit=tkKgLine(l)?'กก.':(r?r.unit||'':(l.ref?'ต้น':''));
+    const unit=tkKgLine(l)?'กก.':(r?r.unit||'':(l.ref?Takeoff.REF[l.ref.k].unit:''));
     const warn=!l.row?'':!r?'รายการปลายทางถูกลบ — เลือกใหม่':(tkKgLine(l)&&!/กก|กิโลกรัม/.test(r.unit||'')?'รายการปลายทางหน่วย '+(r.unit||'(ว่าง)')+' แต่บรรทัดเหล็กให้ผลเป็น กก.':'');
     const dsel=tkTypeHtml(l,i);
-    return `<tr><td style="width:170px"><input class="bq-in" data-tl="label" data-i="${i}" value="${esc(l.label||'')}" placeholder="${l.ref?(l.ref.k==='tie'?'เช่น ลวดผูกเหล็กคาน':'เช่น ค้ำยันท้องคาน'):l.st?'เช่น แป':+l.dia>0?'เช่น เหล็กบน 2 เส้น':'เช่น คอนกรีต'}"></td><td style="width:${l.st||l.ref?230:110}px">${dsel}</td>
+    return `<tr><td style="width:170px"><input class="bq-in" data-tl="label" data-i="${i}" value="${esc(l.label||'')}" placeholder="${l.ref?({tie:'เช่น ลวดผูกเหล็กคาน',prop:'เช่น ค้ำยันท้องคาน',paint:'เช่น ทาสีโครงหลังคา'}[l.ref.k]||''):l.st?'เช่น แป':+l.dia>0?'เช่น เหล็กบน 2 เส้น':'เช่น คอนกรีต'}"></td><td style="width:${l.st||l.ref?230:110}px">${dsel}</td>
       <td>${l.ref?tkRefSrcHtml(g,l,i):`<input class="bq-in" data-tl="e" data-i="${i}" value="${esc(l.e||'')}" placeholder="${tkKgLine(l)?'ความยาว (ม.) เช่น 2*L*n':'เช่น L*0.20*0.40*n'}">`}<div data-tlx="${i}">${x.err?'<div class="tk-err">'+esc(x.err)+'</div>':(x.calc?'<div class="tk-calc">'+esc(x.calc)+'</div>':'')}</div></td>
       <td class="tk-val" style="width:110px" data-tlv="${i}">${tkValHtml(x,unit)}</td>
       <td style="width:230px"><select class="bq-in" data-tl="row" data-i="${i}">${opts}</select>${warn?'<div class="tk-err">'+esc(warn)+'</div>':''}${r&&l.row?'<div style="margin-top:2px"><span class="bq-lnk" data-ta="gobq" data-k="'+esc(r.key)+'">ไปที่รายการใน BOQ</span></div>':''}</td>
@@ -5787,23 +5788,23 @@ function tkTypeHtml(l,i){
   const cur=l.ref?'ref:'+l.ref.k:l.st?'st:'+(l.st.type||'custom'):+l.dia>0?'rb:'+(+l.dia):'';
   const o=(v,t)=>`<option value="${v}"${v===cur?' selected':''}>${t}</option>`;
   let h=`<select class="bq-in" data-tl="type" data-i="${i}">${o('','ปริมาณทั่วไป')}<optgroup label="เหล็กเสริม (ยาว × กก./ม.)">${Takeoff.REBAR_SIZES.map(d=>o('rb:'+d,'เหล็ก '+Takeoff.rebarName(d))).join('')}${o('ref:tie','ลวดผูกเหล็ก (0.03 × เหล็กหลังเผื่อ)')}</optgroup>`
-    +`<optgroup label="เหล็กรูปพรรณ (เผื่อ แล้วปัดท่อน 6 ม.)">${Object.keys(SteelTab.TYPES).map(k=>o('st:'+k,SteelTab.TYPES[k].name+' (JIS)')).join('')}${o('st:custom','อื่น ๆ (ระบุ กก./ม.)')}</optgroup><optgroup label="ไม้แบบ / ค้ำยัน">${o('ref:prop','ไม้ค้ำยัน (1.5 ต้น ต่อ ม. หรือ ตร.ม.)')}</optgroup></select>`;
-  if(l.ref){h+=`<div style="font-size:10px;color:var(--text3);margin-top:2px">${l.ref.k==='tie'?'หลักเกณฑ์ 2569: ลวด 30 กก. ต่อเหล็กเสริม 1,000 กก.':'หลักเกณฑ์ 2569: ยูคาลิปตัส Ø 3 นิ้ว ยาว 3 ม. — ท้องคาน 1.5 ต้น/ม. ท้องพื้น 1.5 ต้น/ตร.ม.'}</div>`;return h;}
+    +`<optgroup label="เหล็กรูปพรรณ (เผื่อ แล้วปัดท่อน 6 ม.)">${Object.keys(SteelTab.TYPES).map(k=>o('st:'+k,SteelTab.TYPES[k].name+' (JIS)')).join('')}${o('st:custom','อื่น ๆ (ระบุ กก./ม.)')}${o('ref:paint','ทาสีโครงสร้างเหล็ก (ยาว × พื้นที่ผิว)')}</optgroup><optgroup label="ไม้แบบ / ค้ำยัน">${o('ref:prop','ไม้ค้ำยัน (1.5 ต้น ต่อ ม. หรือ ตร.ม.)')}</optgroup></select>`;
+  if(l.ref){h+=`<div style="font-size:10px;color:var(--text3);margin-top:2px">${{tie:'หลักเกณฑ์ 2569: ลวด 30 กก. ต่อเหล็กเสริม 1,000 กก.',prop:'หลักเกณฑ์ 2569: ยูคาลิปตัส Ø 3 นิ้ว ยาว 3 ม. — ท้องคาน 1.5 ต้น/ม. ท้องพื้น 1.5 ต้น/ตร.ม.',paint:'ความยาวสุทธิ (ไม่เผื่อ ไม่ปัดท่อน) × พื้นที่ผิวนอกต่อเมตร'}[l.ref.k]}</div>`;return h;}
   if(l.st&&l.st.type&&l.st.type!=='custom'&&SteelTab.list[l.st.type]){
     const L=SteelTab.list[l.st.type],grp=[];L.forEach(x=>{let g=grp[grp.length-1];if(!g||g.n!==x.group)grp.push(g={n:x.group,a:[]});g.a.push(x);});
     h+=`<select class="bq-in" data-tl="sec" data-i="${i}" style="margin-top:3px"><option value="">— เลือกขนาด —</option>${grp.map(g=>`<optgroup label="${esc(g.n)}">${g.a.map(x=>`<option value="${esc(x.key)}"${x.key===l.st.key?' selected':''}>${esc(x.name.replace(/^[^□▭Ø]*/,''))} — ${x.kgm} กก./ม.</option>`).join('')}</optgroup>`).join('')}</select>`
       +(l.st.key?`<div style="font-size:10px;color:var(--text3);margin-top:2px">${esc(SteelTab.TYPES[l.st.type].ref)}</div>`:'');
   }else if(l.st){
-    h+=`<input class="bq-in" data-tl="stname" data-i="${i}" value="${esc(l.st.name||'')}" placeholder="หน้าตัด เช่น C 100×50×20×2.3" style="margin-top:3px"><div style="display:flex;gap:4px;align-items:center;margin-top:3px"><input class="bq-in n" type="number" step="any" min="0" data-tl="stkgm" data-i="${i}" value="${esc(l.st.kgm===undefined?'':l.st.kgm)}" placeholder="กก./ม." style="width:90px"><span style="font-size:11px;color:var(--text3)">กก./ม.</span></div>`;
+    h+=`<input class="bq-in" data-tl="stname" data-i="${i}" value="${esc(l.st.name||'')}" placeholder="หน้าตัด เช่น C 100×50×20×2.3" style="margin-top:3px"><div style="display:flex;gap:4px;align-items:center;margin-top:3px"><input class="bq-in n" type="number" step="any" min="0" data-tl="stkgm" data-i="${i}" value="${esc(l.st.kgm===undefined?'':l.st.kgm)}" placeholder="กก./ม." style="width:90px"><span style="font-size:11px;color:var(--text3)">กก./ม.</span></div><div style="display:flex;gap:4px;align-items:center;margin-top:3px"><input class="bq-in n" type="number" step="any" min="0" data-tl="stper" data-i="${i}" value="${esc(l.st.per===undefined?'':l.st.per)}" placeholder="ไม่บังคับ" style="width:90px"><span style="font-size:11px;color:var(--text3)">ตร.ม./ม. (พื้นที่ผิว ใช้คิดทาสี)</span></div>`;
   }
   return h;
 }
 /* เลือกบรรทัดต้นทางของลวดผูกเหล็ก / ไม้ค้ำยัน (ในกลุ่มเดียวกัน) */
 function tkRefSrcHtml(g,l,i){
   const c=(g.lines||[]).filter(x=>Takeoff.refCand(l,x)),sel=new Set(Takeoff.refSrc(g,l).map(x=>x.id));
-  if(!c.length)return `<div style="font-size:11px;color:var(--text3)">${l.ref.k==='tie'?'เพิ่มบรรทัดเหล็กเสริมในกลุ่มนี้ก่อน':'เพิ่มบรรทัดความยาวท้องคาน (ม.) หรือพื้นที่ท้องพื้น (ตร.ม.) ในกลุ่มนี้ก่อน'}</div>`;
-  return `<div style="font-size:11px;color:var(--text3)">${l.ref.k==='tie'?'คิดจากเหล็กเสริม'+(Array.isArray(l.ref.src)?'':' (ทุกบรรทัดในกลุ่ม)'):'คิดจากบรรทัด'}:</div><div style="display:flex;flex-wrap:wrap;gap:2px 10px">`
-    +c.map(x=>`<label style="font-size:12px;display:inline-flex;gap:3px;align-items:center;white-space:nowrap"><input type="checkbox" data-tl="src" data-i="${i}" data-id="${esc(x.id)}"${sel.has(x.id)?' checked':''}>${esc(String(x.label||'').trim()||(+x.dia>0?'เหล็ก '+Takeoff.rebarName(x.dia):'(ไม่มีคำอธิบาย)'))}${+x.dia>0&&String(x.label||'').trim()?' '+Takeoff.rebarName(x.dia):''}</label>`).join('')+'</div>';
+  if(!c.length)return `<div style="font-size:11px;color:var(--text3)">${{tie:'เพิ่มบรรทัดเหล็กเสริมในกลุ่มนี้ก่อน',prop:'เพิ่มบรรทัดความยาวท้องคาน (ม.) หรือพื้นที่ท้องพื้น (ตร.ม.) ในกลุ่มนี้ก่อน',paint:'เพิ่มบรรทัดเหล็กรูปพรรณในกลุ่มนี้ก่อน'}[l.ref.k]}</div>`;
+  return `<div style="font-size:11px;color:var(--text3)">${l.ref.k==='prop'?'คิดจากบรรทัด':(l.ref.k==='tie'?'คิดจากเหล็กเสริม':'คิดจากเหล็กรูปพรรณ')+(Array.isArray(l.ref.src)?'':' (ทุกบรรทัดในกลุ่ม)')}:</div><div style="display:flex;flex-wrap:wrap;gap:2px 10px">`
+    +c.map(x=>`<label style="font-size:12px;display:inline-flex;gap:3px;align-items:center;white-space:nowrap"><input type="checkbox" data-tl="src" data-i="${i}" data-id="${esc(x.id)}"${sel.has(x.id)?' checked':''}>${esc(String(x.label||'').trim()||(+x.dia>0?'เหล็ก '+Takeoff.rebarName(x.dia):x.st&&x.st.name?x.st.name:'(ไม่มีคำอธิบาย)'))}${+x.dia>0&&String(x.label||'').trim()?' '+Takeoff.rebarName(x.dia):''}${x.st&&x.st.name&&String(x.label||'').trim()?' <span style="color:var(--text3)">'+esc(String(x.st.name).replace(/^(ท่อเหลี่ยมผืนผ้า|ท่อเหลี่ยม|ท่อกลม)\s*/,''))+'</span>':''}</label>`).join('')+'</div>';
 }
 const tkLineWaste=l=>l.ref?0:l.st?Takeoff.STEEL_WASTE:+l.dia>0?Takeoff.rebarWaste(+l.dia):0;
 /* อัปเดตตัวเลขของกลุ่มขณะพิมพ์ (ไม่วาดใหม่ เพื่อไม่ให้เคอร์เซอร์หลุด) */
@@ -5822,10 +5823,10 @@ function tkDefaultWaste(b,rowKey,l){
   if(n<=1||r.waste===undefined)r.waste=tkKgLine(l)?tkLineWaste(l):(r.waste===undefined?0:r.waste);
 }
 function tkNewRow(b,dest,l){
-  const sugg=l.ref?(l.ref.k==='tie'?'ลวดผูกเหล็ก':'ไม้ค้ำยัน ยูคาลิปตัส Ø 3 นิ้ว ยาว 3.00 ม.'):l.st?'เหล็กรูปพรรณ '+(String(l.st.name||'').trim()||'')+(+l.st.kgm>0?' ('+(+l.st.kgm)+' กก./ม.)':''):+l.dia>0?tkRebarTxt(+l.dia):String(l.label||'').trim();
+  const sugg=l.ref?({tie:'ลวดผูกเหล็ก',prop:'ไม้ค้ำยัน ยูคาลิปตัส Ø 3 นิ้ว ยาว 3.00 ม.',paint:'ทาสีโครงสร้างเหล็ก'}[l.ref.k]):l.st?'เหล็กรูปพรรณ '+(String(l.st.name||'').trim()||'')+(+l.st.kgm>0?' ('+(+l.st.kgm)+' กก./ม.)':''):+l.dia>0?tkRebarTxt(+l.dia):String(l.label||'').trim();
   const name=prompt('ชื่อรายการใหม่ในหมวด '+dest+':',sugg);if(!name||!name.trim())return null;
   let unit='กก.';
-  if(l.ref&&l.ref.k==='prop')unit='ต้น';
+  if(l.ref&&l.ref.k!=='tie')unit=Takeoff.REF[l.ref.k].unit;
   else if(!tkKgLine(l)){unit=prompt('หน่วยของรายการ (เช่น ลบ.ม. ตร.ม. ม. กก.):','');if(unit===null)return null;}
   const r={key:boqNewKey(),group_code:dest,name:name.trim(),unit:String(unit||'').trim(),qty:'',mat:{kind:''},lab:{kind:''},waste:tkLineWaste(l)};
   b.rows.push(r);return r;
@@ -5856,7 +5857,7 @@ function tkBind(){
     const t=e.target,{b,card,g}=ctx(t);if(!g)return;
     if(t.dataset.tg==='name'||t.dataset.tg==='note'){g[t.dataset.tg]=t.value;boqSaveSoon();return;}
     if(t.dataset.tv){const v=g.vars[+t.dataset.i];if(!v)return;v[t.dataset.tv]=t.value;if(t.dataset.tv==='d')return void boqSaveSoon();}
-    else if(t.dataset.tl==='stname'||t.dataset.tl==='stkgm'){const l=g.lines[+t.dataset.i];if(!l||!l.st)return;if(t.dataset.tl==='stname')l.st.name=t.value;else l.st.kgm=t.value===''?'':+t.value;}
+    else if(t.dataset.tl==='stname'||t.dataset.tl==='stkgm'||t.dataset.tl==='stper'){const l=g.lines[+t.dataset.i];if(!l||!l.st)return;if(t.dataset.tl==='stname')l.st.name=t.value;else l.st[t.dataset.tl==='stkgm'?'kgm':'per']=t.value===''?'':+t.value;tkUpdateGroup(card,g,b);tkSync(b);boqSaveSoon();return;}
     else if(t.dataset.tl==='label'||t.dataset.tl==='e'){const l=g.lines[+t.dataset.i];if(!l)return;l[t.dataset.tl]=t.value;if(t.dataset.tl==='label')return void boqSaveSoon();}
     else return;
     tkUpdateGroup(card,g,b);tkSync(b);boqSaveSoon();
@@ -5873,8 +5874,8 @@ function tkBind(){
     else if(t.dataset.tl==='src'){const l=g.lines[+t.dataset.i];if(!l||!l.ref)return;
       const c=g.lines.filter(x=>Takeoff.refCand(l,x)).map(x=>x.id),s=new Set(Takeoff.refSrc(g,l).map(x=>x.id));
       if(t.checked)s.add(t.dataset.id);else s.delete(t.dataset.id);
-      if(l.ref.k==='tie'&&c.every(id=>s.has(id)))delete l.ref.src;else l.ref.src=c.filter(id=>s.has(id));}
-    else if(t.dataset.tl==='sec'){const l=g.lines[+t.dataset.i];if(!l||!l.st)return;const x=SteelTab.find(t.value);l.st=x?{type:x.type,key:x.key,name:x.name,kgm:x.kgm}:{type:l.st.type,key:'',name:'',kgm:0};}
+      if(Takeoff.REF[l.ref.k].all&&c.every(id=>s.has(id)))delete l.ref.src;else l.ref.src=c.filter(id=>s.has(id));}
+    else if(t.dataset.tl==='sec'){const l=g.lines[+t.dataset.i];if(!l||!l.st)return;const x=SteelTab.find(t.value);l.st=x?{type:x.type,key:x.key,name:x.name,kgm:x.kgm,per:x.per}:{type:l.st.type,key:'',name:'',kgm:0};}
     else if(t.dataset.tl==='row'){const l=g.lines[+t.dataset.i];if(!l)return;
       if(t.value==='__new'){const r=tkNewRow(b,g.dest,l);if(!r){tkRender();return;}l.row=r.key;}
       else l.row=t.value;
