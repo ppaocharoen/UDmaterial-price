@@ -480,6 +480,12 @@ select.bq-in{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w
 .bq-sum td{padding:6px 8px;border-top:1px solid var(--border);}
 .bq-sum td.r{text-align:right;font-family:'IBM Plex Mono',monospace;}
 .bq-sum tr.t td{font-weight:700;background:var(--bg3);}
+.bq-sum thead td{color:var(--text3);font-size:11px;border-top:0;}
+.bq-sum td.c{width:44px;text-align:center;color:var(--text3);}
+.bq-sum-h{font-size:15px;font-weight:700;margin:16px 0 6px;}
+.bq-sum-h:first-child{margin-top:0;}
+.bq-sum-h span{font-size:11px;font-weight:400;color:var(--text3);}
+.bq-sum-n{margin-top:6px;font-size:12px;color:var(--text3);}
 .bq-big{font-size:17px;font-weight:700;color:#34d399;}
 .bq-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 18px 0;}
 @media print{#page-boq,#bq-modal{display:none!important;}}
@@ -4192,6 +4198,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(window.UDAuth)hook();else window.addEventListener('udauth-loaded',hook,{once:true});
 });
 const APP_CHANGELOG=[
+  ['1.28.3','2026-11-30',['BOQ: ส่วนสรุปท้ายหน้าจัดตามแบบฟอร์มหลักเกณฑ์ — ปร.1 (ก) ค่างานต้นทุน · Factor F · ค่าก่อสร้าง รายหมวด → ปร.2 (ก) ครุภัณฑ์ (ค่าครุภัณฑ์ VAT ค่าติดตั้ง VAT) → ปร.3 ค่าใช้จ่ายพิเศษ → ปร.4 (ค่าก่อสร้างตาม ปร.1 (ก) / ปร.2 (ก) / ปร.3 · รวม · คิดเพียง)','Excel ปร.4: รายการที่ 1 เปลี่ยนชื่อเป็น "ค่าก่อสร้างตาม ปร.1 (ก)" (เดิมเขียนว่าค่างานต้นทุน)']],
   ['1.28.2','2026-11-30',['BOQ ปร.3 ค่าใช้จ่ายพิเศษ: รายการที่ผูกราคาสืบใช้ราคารวม VAT — ราคาเสนอรวม VAT ใช้ตามนั้น ไม่รวม VAT บวก 7% (เดิมหัก VAT ออกแล้วไม่บวกกลับ ยอดขาด 7%)','BOQ ปร.2 ครุภัณฑ์: เพิ่มคำอธิบายว่าราคาต่อหน่วยแสดงแบบไม่รวม VAT และบวก VAT ในแบบสรุป ปร.2(ก)']],
   ['1.28.1','2026-11-30',['ราคาวัสดุ: ท่อเหล็กกลวง/ท่อเหล็กดำจากพาณิชย์ (ราคาต่อท่อน ชื่อไม่ระบุน้ำหนัก) แปลงเป็นราคาต่อ กก. ได้แล้ว — คิดน้ำหนักต่อท่อนจากสูตร มอก.107 (เช่น 2"×2"×2.3 ยาว 6 ม. = 3.34 × 6 = 20.04 กก.) และแสดงวิธีคิดในที่มาของราคา','ราคาวัสดุ: รายการที่ระบุน้ำหนักเป็นช่วง (เช่น 30 -33 กก.) ไม่ใช้น้ำหนักนั้นแปลงราคา']],
   ['1.28.0','2026-11-30',['ถอดปริมาณ: ชนิดบรรทัด "ทาสีโครงสร้างเหล็ก" = ความยาวสุทธิของเหล็กรูปพรรณที่เลือก × พื้นที่ผิวต่อเมตร ได้เป็น ตร.ม. — ท่อตามตาราง มอก.107 คิดพื้นที่ผิวให้เอง (เส้นรอบรูปนอก) · เหล็ก "อื่น ๆ" ระบุพื้นที่ผิว ตร.ม./ม. เพิ่ม']],
@@ -4738,16 +4745,32 @@ function boqUpdateSummary(T){
     <div style="margin-top:12px"><button class="btn btn-green" type="button" onclick="boqExportXlsx()"><i class="ic ic-export"></i> ส่งออก Excel ตามแบบฟอร์ม (ปร.1 · ปร.1(ก) · ปร.4)</button></div>`;
     return;
   }
-  box.innerHTML=`<div style="font-size:15px;font-weight:700;margin-bottom:8px">สรุป (ปร.1 → ปร.1(ก) → ปร.4)</div>
-    <table class="bq-sum"><thead><tr><td style="color:var(--text3);font-size:11px">หมวด</td><td class="r" style="color:var(--text3);font-size:11px">ค่างานต้นทุน (ปร.1)</td><td class="r" style="color:var(--text3);font-size:11px">× Factor F = ค่าก่อสร้าง (ปร.1 ก)</td></tr></thead><tbody>${rows||'<tr><td colspan="3" style="color:var(--text3)">ยังไม่มีรายการ</td></tr>'}
-    <tr class="t"><td>รวมค่างานต้นทุน</td><td class="r">${bqF2(T.cost)}</td><td class="r">${T.build===null?'—':bqF2(T.build)}</td></tr></tbody></table>
-    <div style="margin-top:10px;font-size:12px;color:var(--text2)">Factor F = <b>${T.ff.F===null?'—':T.ff.F.toFixed(4)}</b> ${T.ff.detail&&T.ff.detail.length?'<span style="color:var(--text3)">('+esc(T.ff.detail.join(' · '))+')</span>':''}</div>
-    ${(T.eqTotal||T.sp)?`<table class="bq-sum" style="margin-top:10px"><tbody>
-      <tr><td>ค่างานต้นทุน (ปร.1 ก)</td><td class="r">${bqF2(T.build||0)}</td></tr>
-      ${T.eqTotal?`<tr><td>ค่าครุภัณฑ์จัดซื้อ (ปร.2 ก) <span style="color:var(--text3);font-size:11px">ครุภัณฑ์ ${bqF2(T.eq)} + VAT ${bqF2(T.eqV)} + ติดตั้ง ${bqF2(T.ins)} + VAT ${bqF2(T.insV)}</span></td><td class="r">${bqF2(T.eqTotal)}</td></tr>`:''}
-      ${T.sp?`<tr><td>ค่าใช้จ่ายพิเศษตามข้อกำหนด (ปร.3)</td><td class="r">${bqF2(T.sp)}</td></tr>`:''}
-      <tr class="t"><td>รวมค่าก่อสร้างทั้งโครงการ</td><td class="r">${bqF2(T.grand)}</td></tr></tbody></table>`:''}
-    <div style="margin-top:12px">${T.est?'ประมาณราคาค่าก่อสร้าง (ปร.4) คิดเพียง':'ราคากลางค่าก่อสร้าง (ปร.4)'}: <span class="bq-big">${T.pr4===null?'—':bqF2(T.pr4)}</span> บาท
+  /* สรุปตามลำดับแบบฟอร์มหลักเกณฑ์ 2569: ปร.1 (ก) → ปร.2 (ก) → ปร.3 → ปร.4 (หัวคอลัมน์ตามแบบฟอร์ม) */
+  const hd=(t,sub)=>`<div class="bq-sum-h">${t}${sub?` <span>${sub}</span>`:''}</div>`;
+  const th=a=>`<thead><tr>${a.map(([t,r])=>`<td${r?' class="r"':''}>${t}</td>`).join('')}</tr></thead>`;
+  const F=T.ff.F===null?'—':T.ff.F.toFixed(4);
+  const r1=T.secs.map((x,i)=>`<tr><td class="c">${i+1}</td><td>${esc(x.c)} ${esc(x.n)}</td><td class="r">${bqF2(x.cost)}</td><td class="r">${F}</td><td class="r">${x.build===null?'—':bqF2(x.build)}</td></tr>`).join('');
+  const p3=(b.pr3||[]).filter(x=>String(x.name||'').trim()||+x.amount);
+  const lab=T.est?'ประมาณราคาค่าก่อสร้าง':'ราคากลางค่าก่อสร้าง';
+  box.innerHTML=hd('ปร.1 (ก) แบบสรุปค่าก่อสร้าง','ค่างานต้นทุนแต่ละหมวด × Factor F')
+    +`<table class="bq-sum">${th([['ลำดับ'],['รายการ'],['ค่างานต้นทุน',1],['Factor F',1],['ค่าก่อสร้าง',1]])}<tbody>${r1||'<tr><td colspan="5" style="color:var(--text3)">ยังไม่มีรายการ</td></tr>'}
+    <tr class="t"><td></td><td>รวมค่าก่อสร้าง</td><td class="r">${bqF2(T.cost)}</td><td></td><td class="r">${T.build===null?'—':bqF2(T.build)}</td></tr></tbody></table>
+    <div class="bq-sum-n">เงื่อนไขการใช้ตาราง Factor F: ${T.ff.detail&&T.ff.detail.length?esc(T.ff.detail.join(' · ')):'—'}</div>`
+    +(T.eqTotal?hd('ปร.2 (ก) แบบสรุปค่าครุภัณฑ์จัดซื้อ')
+      +`<table class="bq-sum">${th([['ลำดับ'],['รายการ'],['ค่าครุภัณฑ์',1],['ค่าภาษีมูลค่าเพิ่ม',1],['ค่าติดตั้ง',1],['ค่าภาษีมูลค่าเพิ่ม',1],['รวมค่าครุภัณฑ์จัดซื้อ',1]])}<tbody>
+      <tr><td class="c">1</td><td>งานครุภัณฑ์ติดตั้ง</td><td class="r">${bqF2(T.eq)}</td><td class="r">${bqF2(T.eqV)}</td><td class="r">${bqF2(T.ins)}</td><td class="r">${bqF2(T.insV)}</td><td class="r">${bqF2(T.eqTotal)}</td></tr>
+      <tr class="t"><td></td><td>รวมค่าครุภัณฑ์จัดซื้อ</td><td class="r">${bqF2(T.eq)}</td><td class="r">${bqF2(T.eqV)}</td><td class="r">${bqF2(T.ins)}</td><td class="r">${bqF2(T.insV)}</td><td class="r">${bqF2(T.eqTotal)}</td></tr></tbody></table>`:'')
+    +(T.sp?hd('ปร.3 แบบแสดงรายการค่าใช้จ่ายพิเศษตามข้อกำหนด','จำนวนเงินรวมภาษีมูลค่าเพิ่ม')
+      +`<table class="bq-sum">${th([['ลำดับ'],['รายการ'],['จำนวนเงิน',1]])}<tbody>${p3.map((x,i)=>`<tr><td class="c">${i+1}</td><td>${esc(x.name||'')}</td><td class="r">${bqF2(+x.amount||0)}</td></tr>`).join('')}
+      <tr class="t"><td></td><td>รวมค่าใช้จ่ายพิเศษตามข้อกำหนด</td><td class="r">${bqF2(T.sp)}</td></tr></tbody></table>`:'')
+    +hd('ปร.4 แบบสรุป'+lab)
+    +`<table class="bq-sum">${th([['ลำดับ'],['รายการ'],['ค่าก่อสร้าง',1]])}<tbody>
+      <tr><td class="c">1</td><td>ค่าก่อสร้างตาม ปร.1 (ก)</td><td class="r">${T.build===null?'—':bqF2(T.build)}</td></tr>
+      <tr><td class="c">2</td><td>ค่าครุภัณฑ์จัดซื้อตาม ปร.2 (ก)</td><td class="r">${bqF2(T.eqTotal||0)}</td></tr>
+      <tr><td class="c">3</td><td>ค่าใช้จ่ายพิเศษตามข้อกำหนดตาม ปร.3</td><td class="r">${bqF2(T.sp||0)}</td></tr>
+      <tr class="t"><td></td><td>รวมค่าก่อสร้างทั้งโครงการ</td><td class="r">${T.grand===null?'—':bqF2(T.grand)}</td></tr>
+      ${T.est?`<tr class="t"><td></td><td>คิดเพียง</td><td class="r">${T.pr4===null?'—':bqF2(T.pr4)}</td></tr>`:''}</tbody></table>
+    <div style="margin-top:12px">${lab}: <span class="bq-big">${T.pr4===null?'—':bqF2(T.pr4)}</span> บาท
       ${T.pr4===null?'':'<div style="font-size:12px;color:var(--text3);margin-top:3px">('+esc(BoqCalc.bahtText(T.pr4))+')</div>'}</div>
     ${T.noPrice?`<div class="bq-warn" style="margin-top:8px;font-size:12px"><i class="ic ic-warn"></i> ยังมี ${T.noPrice} รายการที่ไม่มีราคา — ผูกราคาหรือกรอกเอง</div>`:''}
     <div style="margin-top:12px"><button class="btn btn-green" type="button" onclick="boqExportXlsx()"><i class="ic ic-export"></i> ส่งออก Excel ตามแบบฟอร์ม (ปร.1 · ปร.1(ก) · ปร.2 · ปร.3 · ปร.4 · Factor F)</button></div>`;
