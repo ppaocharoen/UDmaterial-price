@@ -18,6 +18,13 @@
  *
  * ติดตั้งเพิ่มสำหรับการล็อกอิน: ใช้ appsscript.json ฉบับใหม่ (เพิ่ม scope script.external_request) แล้ว Deploy → Manage deployments → แก้ไขเวอร์ชันของ deployment เดิม (URL เดิมไม่เปลี่ยน)
  *
+ * ย้ายคลังไปบัญชี Google ใหม่ (9 ธ.ค. 2569 · ย้ายทั้งชีตและภาพ ไม่เหลือข้อมูลในบัญชีเดิม):
+ *  ก) บัญชีเดิม: วางไฟล์นี้ทับ → Deploy → Manage deployments → แก้ไข → New version (URL เดิม) → Script properties: READONLY = 1 (ปิดรับการแก้ไข)
+ *  ข) บัญชีใหม่: ติดตั้งข้อ 1–3 ด้านบน (TEAM_KEY ค่าเดิม) + Script properties: OLD_URL = <Web app URL เดิม>
+ *     → เลือกฟังก์ชัน migrate → ▷ เรียกใช้ ซ้ำจนบันทึก (Execution log) ขึ้น "ย้ายเสร็จ" (ครั้งละ ~5 นาที ทำต่อจากจุดเดิมเอง)
+ *     → ตรวจจำนวนแถว/ภาพในบันทึก → ข้อ 4 Deploy → เอา URL ใหม่ใส่ lib/version.js (LIB_URL) + LIB_MOVED ใน lib/survey.js ทั้งสองเว็บ
+ *  ค) ใช้งานจริงสักระยะ แล้วจึงลบชีต โฟลเดอร์ภาพ และสคริปต์ในบัญชีเดิม
+ *
  * appsscript.json (จำกัดสิทธิ์: ชีต + เฉพาะไฟล์ Drive ที่สคริปต์สร้างเอง) — ไฟล์เต็มอยู่ที่ tools/survey_lib.appsscript.json:
  * { "timeZone": "Asia/Bangkok", "exceptionLogging": "STACKDRIVER", "runtimeVersion": "V8",
  *   "oauthScopes": ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive.file"],
@@ -175,6 +182,12 @@ function doPost(e) {
     ctx = { kind: 'user', user: u, who: by_(u) };
   }
   const isWrite = ['put', 'del', 'alias', 'cput', 'cdel'].indexOf(b.action) >= 0;
+  if (isWrite && props_().getProperty('READONLY') === '1') return out_({ ok: false, error: 'คลังกลางกำลังย้าย/ปิดรับการแก้ไข — ลองใหม่ภายหลัง หรือโหลดหน้าเว็บใหม่เพื่อใช้คลังใหม่' });
+  if (b.action === 'export') {   // ส่งข้อมูลดิบทุกชีตให้คลังใหม่ (migrate) — เฉพาะรหัสทีม
+    if (ctx.kind !== 'team') return out_({ ok: false, error: 'export ใช้ได้เฉพาะรหัสทีม', auth: true });
+    const tabs = {}; ss_().getSheets().forEach(sh => { tabs[sh.getName()] = sh.getDataRange().getValues().map(r => r.map(v => v instanceof Date ? v.toISOString() : v)); });
+    return out_({ ok: true, name: ss_().getName(), store: store_(), tabs });
+  }
   if (ctx.kind === 'anon' && ['list', 'whoami', 'clist'].indexOf(b.action) < 0) return out_({ ok: false, error: 'ต้องเข้าสู่ระบบก่อน', auth: true });
   if (ctx.kind === 'user' && isWrite) {
     const isDel = b.action === 'del' || b.action === 'cdel';
@@ -248,4 +261,65 @@ function doPost(e) {
       return out_({ ok: true, imgs });
     } finally { lock.releaseLock(); }
   } catch (err) { return out_({ ok: false, error: String(err) }); }
+}
+
+/* ---------- ย้ายคลังจากบัญชีเดิม (รันในคลังใหม่ · ▷ migrate ซ้ำจนเสร็จ) ----------
+ * ขั้น rows: ดึง export จาก OLD_URL → เขียนทุกชีตแบบข้อความดิบ (ชีตใหม่ต้องว่าง)
+ * ขั้น imgs: คัดลอกภาพทีละไฟล์ (img ของคลังเดิม) → โฟลเดอร์คลังนี้ · จดคู่รหัสในชีต migmap (ทำต่อได้)
+ * ขั้น rewrite: เปลี่ยนรหัสภาพในชีต library/deleted เป็นรหัสไฟล์ใหม่ → "ย้ายเสร็จ" */
+const MIG = 'migmap', MIG_SEC = 300;
+function oldCall_(body) {
+  const url = props_().getProperty('OLD_URL'), team = props_().getProperty('TEAM_KEY');
+  if (!url || !team) throw new Error('ตั้ง Script properties OLD_URL และ TEAM_KEY (ค่าเดียวกับคลังเดิม) ก่อน');
+  const r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify(Object.assign({ team }, body)), muteHttpExceptions: true, followRedirects: true });
+  const d = JSON.parse(r.getContentText()); if (!d.ok) throw new Error('คลังเดิม: ' + d.error); return d;
+}
+function imgCols_(name) { return name === SHEET || name === TRASH ? 8 : -1; }   // คอลัมน์ imgs (index 8) ทั้ง library และ deleted
+function migrate() {
+  const t0 = Date.now(), P = props_(), ss = ss_(); let st = P.getProperty('MIG_PHASE') || 'rows';
+  if (st === 'done') { Logger.log('ย้ายเสร็จไปแล้ว (ลบ Script property MIG_PHASE ถ้าจะย้ายใหม่)'); return; }
+  if (st === 'rows') {
+    const lib = ss.getSheetByName(SHEET);
+    if (lib && lib.getLastRow() > 1) throw new Error('ชีต library ของคลังใหม่มีข้อมูลอยู่แล้ว — หยุดเพื่อกันเขียนทับ');
+    const d = oldCall_({ action: 'export' }); let n = 0;
+    Object.keys(d.tabs).forEach(name => {
+      const v = d.tabs[name]; if (!v.length) return;
+      const w = Math.max.apply(null, v.map(r => r.length)), rows = v.map(r => r.concat(Array(w - r.length).fill('')));
+      let sh = ss.getSheetByName(name); if (!sh) sh = ss.insertSheet(name); else sh.clear();
+      const rg = sh.getRange(1, 1, rows.length, w); rg.setNumberFormat('@'); rg.setValues(rows.map(r => r.map(x => x === null ? '' : String(x))));
+      sh.setFrozenRows(1); n += rows.length - 1;
+      Logger.log('ชีต ' + name + ': ' + (rows.length - 1) + ' แถว');
+    });
+    const m = ss.getSheetByName(MIG) || ss.insertSheet(MIG); m.clear(); m.appendRow(['old', 'new']); m.getRange('A:B').setNumberFormat('@');
+    P.setProperty('MIG_PHASE', 'imgs'); st = 'imgs'; Logger.log('ขั้น rows เสร็จ ' + n + ' แถว (คลังเดิม: ' + d.name + ')');
+  }
+  const refs = () => {   // รหัสภาพทั้งหมดในชีต library + deleted
+    const out = [];
+    [SHEET, TRASH].forEach(name => { const sh = ss.getSheetByName(name); if (!sh || sh.getLastRow() < 2) return;
+      sh.getRange(2, imgCols_(name) + 1, sh.getLastRow() - 1, 1).getValues().forEach(r => { try { Object.values(JSON.parse(String(r[0]).replace(/^'/, '') || '{}')).forEach(v => out.push(String(v))); } catch (e) { /* */ } }); });
+    return Array.from(new Set(out.filter(Boolean)));
+  };
+  const map_ = () => { const sh = ss.getSheetByName(MIG), o = {}; if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(r => { o[r[0]] = r[1]; }); return o; };
+  if (st === 'imgs') {
+    const all = refs(), map = map_(), todo = all.filter(r => !map[r]), fd = folder_(), mg = ss.getSheetByName(MIG); let n = 0, bad = 0;
+    for (const r of todo) {
+      if (Date.now() - t0 > MIG_SEC * 1000) { Logger.log('ภาพ ' + (all.length - todo.length + n) + '/' + all.length + ' — หมดเวลารอบนี้ ▷ migrate อีกครั้ง'); return; }
+      let d; try { d = oldCall_({ action: 'img', file: r }); } catch (e) { mg.appendRow([r, 'ERR: ' + e.message]); bad++; continue; }
+      const m = String(d.data).match(/^data:(image\/[a-z]+);base64,(.+)$/); if (!m) { mg.appendRow([r, 'ERR: ข้อมูลภาพไม่ถูกต้อง']); bad++; continue; }
+      const id = fd.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], imgRef_(r).file + '.jpg')).getId();
+      mg.appendRow([r, store_() === 'main' ? id : store_() + ':' + id]); n++;
+    }
+    P.setProperty('MIG_PHASE', 'rewrite'); st = 'rewrite'; Logger.log('ขั้น imgs เสร็จ ' + all.length + ' ภาพ' + (bad ? ' · ผิดพลาด ' + bad + ' (ดูชีต migmap คอลัมน์ new ที่ขึ้นต้น ERR)' : ''));
+  }
+  if (st === 'rewrite') {
+    const map = map_(); let n = 0, miss = 0;
+    [SHEET, TRASH].forEach(name => { const sh = ss.getSheetByName(name); if (!sh || sh.getLastRow() < 2) return;
+      const rg = sh.getRange(2, imgCols_(name) + 1, sh.getLastRow() - 1, 1), v = rg.getValues();
+      v.forEach(r => { let o; try { o = JSON.parse(String(r[0]).replace(/^'/, '') || '{}'); } catch (e) { return; }
+        Object.keys(o).forEach(k => { const nw = map[o[k]]; if (nw && !/^ERR/.test(nw)) { o[k] = nw; n++; } else miss++; }); r[0] = JSON.stringify(o); });
+      rg.setValues(v); });
+    P.setProperty('MIG_PHASE', 'done');
+    const cnt = name => { const sh = ss.getSheetByName(name); return sh ? Math.max(0, sh.getLastRow() - 1) : 0; };
+    Logger.log('ย้ายเสร็จ · library ' + cnt(SHEET) + ' · deleted ' + cnt(TRASH) + ' · comps ' + cnt(COMPS) + ' · comps_deleted ' + cnt(COMPS_TRASH) + ' · log ' + cnt(LOG) + ' แถว · ภาพเปลี่ยนรหัส ' + n + (miss ? ' · ไม่พบคู่ ' + miss + ' (ดู migmap)' : ''));
+  }
 }
