@@ -172,6 +172,7 @@ input.price-inp.has-val{border-color:var(--green);color:var(--green);}
 
 .subtotal-cell{font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;color:var(--green);}
 .subtotal-cell.zero{color:var(--text3);}
+.items-tbl tr.cp-skip td{opacity:.55;}.items-tbl tr.cp-skip .cp-skip-nm{text-decoration:line-through;}.items-tbl tr.cp-skip .price-inp{pointer-events:none;}
 
 /* total bar */
 .total-bar{background:rgba(167,139,250,.1);border-top:2px solid rgba(167,139,250,.3);padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;}
@@ -1736,10 +1737,11 @@ function renderCalc(compId){
       ?` (${autoPrice<1?autoPrice.toFixed(5).replace(/\.?0+$/,''):fmt(autoPrice)} บาท/${it.unit})`
       :' (เลือก)';
 
-    return `<tr id="cp-row-${esc(compId)}-${i}">
+    const skd=cpIsSkip(compId,i);
+    return `<tr id="cp-row-${esc(compId)}-${i}"${skd?' class="cp-skip"':''}>
       <td style="color:var(--text3);font-size:12px">${i+1}</td>
       <td>
-        <div style="font-size:13px">${esc(it.itemName)}</div>
+        <div style="font-size:13px"><span class="cp-skip-nm">${esc(it.itemName)}</span> <button class="price-mode-btn" type="button" id="cp-skipb-${esc(compId)}-${i}" onclick="cpToggleSkip(${i},'${esc(compId)}')" title="ไม่คิดรายการนี้ในราคามวลรวม (คิดเป็น 0) — รายงานจะระบุว่า ไม่คิด (ผู้ประมาณเลือก)" style="padding:1px 7px;font-size:11px">${skd?'คิดกลับ':'ไม่คิด'}</button></div>
         ${it.itemCode?`<div style="font-size:11px;color:var(--text3)">รหัส ${esc(it.itemCode)}${codeWarn}</div>`:''}
       </td>
       <td class="r" style="font-family:'IBM Plex Mono',monospace;font-size:12px">
@@ -1832,12 +1834,25 @@ function renderCalc(compId){
   cuCalcBar(compId);
 }
 
+/* แท็บวัสดุมวลรวม: บรรทัดที่ผู้ประมาณเลือก "ไม่คิด" — {compId: Set(index)} จำไว้ระหว่างใช้งาน */
+const CP_SKIP_TXT='ไม่คิด (ผู้ประมาณเลือก)';
+const cpSkip={};
+function cpIsSkip(compId,i){return !!(cpSkip[compId]&&cpSkip[compId].has(i));}
+function cpToggleSkip(i,compId){
+  const s=cpSkip[compId]||(cpSkip[compId]=new Set());
+  if(s.has(i))s.delete(i);else s.add(i);
+  const on=s.has(i),tr=document.getElementById(`cp-row-${compId}-${i}`),b=document.getElementById(`cp-skipb-${compId}-${i}`);
+  if(tr)tr.classList.toggle('cp-skip',on);if(b)b.textContent=on?'คิดกลับ':'ไม่คิด';
+  cpCalcTotal(compId);
+}
+
 function cpCalcTotal(compId){
   const items=compItems.filter(d=>d.compId===compId);
   let total=0;
   items.forEach((it,i)=>{
     const subEl=document.getElementById(`cp-sub-${compId}-${i}`);
     if(!subEl)return;
+    if(cpIsSkip(compId,i)){subEl.textContent='ไม่คิด';subEl.className='r subtotal-cell zero';return;}
 
     let price=0;
     if(it.fixedPrice!==null){
@@ -1965,6 +1980,7 @@ function cpAddToSelected(compId){
     const provEl=document.getElementById(`cp-prov-${compId}-${i}`);
     const qtyInp=document.getElementById(`cp-qty-${compId}-${i}`);
     const resolvedQty=it.qty!==null?it.qty:parseFloat(qtyInp?qtyInp.value:0)||0;
+    if(cpIsSkip(compId,i))return {...it,qty:resolvedQty,price:0,fixedPrice:null,province:CP_SKIP_TXT,skip:true};
     return {
       ...it,
       qty:resolvedQty,
@@ -2416,7 +2432,7 @@ async function cpExportExcel(){
       s.snapshot.forEach((it,i)=>{
         const price=it.fixedPrice!==null?it.fixedPrice:(it.price||0);
         const sub=it.qty*price;
-        aoa.push([i+1,it.itemName,it.qty,it.unit,price,sub]);
+        aoa.push([i+1,it.itemName+((it.skip||it.province===CP_SKIP_TXT)?' ('+CP_SKIP_TXT+')':''),it.qty,it.unit,price,sub]);
       });
       const endRow=aoa.length; // แถวข้อมูลสุดท้าย (1-based)
       for(let rn=startRow;rn<=endRow;rn++) formulaCells.push({addr:`F${rn}`, formula:`C${rn}*E${rn}`});
@@ -2650,7 +2666,7 @@ async function projExportAllExcel(){
         s.snapshot.forEach((it,i)=>{
           const price=it.fixedPrice!==null?it.fixedPrice:(it.price||0);
           const sub=it.qty*price;
-          aoa.push([i+1,it.itemName,it.qty,it.unit,price,sub]);
+          aoa.push([i+1,it.itemName+((it.skip||it.province===CP_SKIP_TXT)?' ('+CP_SKIP_TXT+')':''),it.qty,it.unit,price,sub]);
         });
         const endRow=aoa.length;
         for(let rn=startRow;rn<=endRow;rn++) formulaCells.push({addr:`F${rn}`, formula:`C${rn}*E${rn}`});
@@ -4198,6 +4214,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(window.UDAuth)hook();else window.addEventListener('udauth-loaded',hook,{once:true});
 });
 const APP_CHANGELOG=[
+  ['1.29.0','2026-12-11',['วัสดุมวลรวม: เลือก "ไม่คิด" รายการย่อยใดก็ได้ (รวมรายการที่มีราคาพาณิชย์) ทั้งใน BOQ และแท็บวัสดุมวลรวม — คิดเป็น 0 และรายงาน/Excel/PDF ระบุ "ไม่คิด (ผู้ประมาณเลือก)"','BOQ: มวลรวมที่ยอมรับราคาไม่ครบไว้ กด "เปลี่ยนเป็นไม่คิดรายการที่ขาด" ได้']],
   ['1.28.4','2026-12-09',['คลังราคาสืบกลางย้ายไปที่เก็บใหม่ (ข้อมูล ภาพหลักฐาน และวัสดุมวลรวมย้ายครบ) — เครื่องที่เคยตั้งค่าคลังกลางไว้จะใช้ที่เก็บใหม่อัตโนมัติ ไม่ต้องตั้งค่าใหม่']],
   ['1.28.3','2026-11-30',['BOQ: ส่วนสรุปท้ายหน้าจัดตามแบบฟอร์มหลักเกณฑ์ — ปร.1 (ก) ค่างานต้นทุน · Factor F · ค่าก่อสร้าง รายหมวด → ปร.2 (ก) ครุภัณฑ์ (ค่าครุภัณฑ์ VAT ค่าติดตั้ง VAT) → ปร.3 ค่าใช้จ่ายพิเศษ → ปร.4 (ค่าก่อสร้างตาม ปร.1 (ก) / ปร.2 (ก) / ปร.3 · รวม · คิดเพียง)','Excel ปร.4: รายการที่ 1 เปลี่ยนชื่อเป็น "ค่าก่อสร้างตาม ปร.1 (ก)" (เดิมเขียนว่าค่างานต้นทุน)']],
   ['1.28.2','2026-11-30',['BOQ ปร.3 ค่าใช้จ่ายพิเศษ: รายการที่ผูกราคาสืบใช้ราคารวม VAT — ราคาเสนอรวม VAT ใช้ตามนั้น ไม่รวม VAT บวก 7% (เดิมหัก VAT ออกแล้วไม่บวกกลับ ยอดขาด 7%)','BOQ ปร.2 ครุภัณฑ์: เพิ่มคำอธิบายว่าราคาต่อหน่วยแสดงแบบไม่รวม VAT และบวก VAT ในแบบสรุป ปร.2(ก)']],
@@ -4384,9 +4401,11 @@ const boqNewKey=()=>'r'+Date.now().toString(36)+Math.random().toString(36).slice
 /* แถวของโครงการ → รูปแบบที่ BoqCalc.priceRows รับ */
 /* ราคาของบรรทัดที่ขาดในวัสดุมวลรวม: ราคาสืบที่ผูกไว้ (svlines: index→key รายการสืบ) ก่อน, รองลงมาคือราคาที่เคยกรอกเอง (prices) */
 /* ขอบเขตการผูก: แถว BOQ (m) เอง หรือมวลรวมซ้อน (m.sub[รหัส] = {lines}) — เก็บการผูกของมวลรวมที่ซ้อนอยู่ในรายการย่อยแยกต่างหาก */
-function boqScope(m,code){const s=(m.sub||{})[code]||{};return {kind:'comp',code,lines:s.lines||{},svlines:s.svlines||{},prices:s.prices||{},qty:s.qty||{},accept:s.accept};}
-/* ปริมาณที่ผู้ใช้กรอกให้บรรทัดที่ข้อมูลมวลรวมไม่ระบุ ("× ?") — {index: ปริมาณ} */
-function boqCmpQty(sc){const o={};Object.entries((sc&&sc.qty)||{}).forEach(([k,v])=>{if(v!==''&&v!==null&&isFinite(+v)&&+v>0)o[k]=+v;});return Object.keys(o).length?o:undefined;}
+function boqScope(m,code){const s=(m.sub||{})[code]||{};return {kind:'comp',code,lines:s.lines||{},svlines:s.svlines||{},prices:s.prices||{},qty:s.qty||{},accept:s.accept,skip:s.skip};}
+/* บรรทัดที่ผู้ประมาณเลือก "ไม่คิด" (sc.skip = [index]) — คิดเป็นปริมาณ 0 ราคา 0 และนับว่าราคาครบ */
+function boqCmpSkip(sc){return new Set((Array.isArray(sc&&sc.skip)?sc.skip:[]).map(Number));}
+/* ปริมาณที่ผู้ใช้กรอกให้บรรทัดที่ข้อมูลมวลรวมไม่ระบุ ("× ?") — {index: ปริมาณ} · บรรทัดที่ไม่คิด = 0 */
+function boqCmpQty(sc){const o={};Object.entries((sc&&sc.qty)||{}).forEach(([k,v])=>{if(v!==''&&v!==null&&isFinite(+v)&&+v>0)o[k]=+v;});boqCmpSkip(sc).forEach(i=>{o[i]=0;});return Object.keys(o).length?o:undefined;}
 function boqScopeW(m,code){m.sub=m.sub||{};m.sub[code]=m.sub[code]||{lines:{}};m.sub[code].lines=m.sub[code].lines||{};return m.sub[code];}
 function boqCmpLines(m){
   if(!m||m.kind!=='comp'||typeof compLoaded==='undefined'||!compLoaded)return [];
@@ -4443,7 +4462,9 @@ function boqCmpLineInfo(m,ln,root,depth){
 function boqCmpPrices(m,root,depth){
   const out=Object.assign({},m.prices||{});
   const lines=boqCmpLines(m);
-  lines.forEach(ln=>{const x=boqCmpLineInfo(m,ln,root||m,depth||0);if(x&&x.state==='ok')out[ln.index]=x.price;});
+  const sk=boqCmpSkip(m);
+  lines.forEach(ln=>{if(sk.has(ln.index))return;const x=boqCmpLineInfo(m,ln,root||m,depth||0);if(x&&x.state==='ok')out[ln.index]=x.price;});
+  sk.forEach(i=>{out[i]=0;});
   return out;
 }
 /* ค่าแรงต่อ ตร.ม. แต่หน่วยแถวไม่ใช่ ตร.ม. (ชุด/บาน/ประตู ฯลฯ) → ให้กรอก "พื้นที่ต่อหน่วย" แล้วคูณให้ */
@@ -4597,12 +4618,15 @@ function boqCmpBlock(m,sc,depth){
   const nQ=st?st.missing.filter(i=>{const l=all.find(x=>x.index===i);return l&&noQ(l);}).length:all.filter(noQ).length,nP=Math.max(0,nMiss-nQ);
   const missTxt=[nP?'ยังไม่มีราคา '+nP+' รายการ':'',nQ?'ยังไม่มีปริมาณ '+nQ+' รายการ':''].filter(Boolean).join(' · ');
   const dk=bq.curKey+'|'+sc.code,open=!(st&&st.acc)||(bq.openD&&bq.openD[dk]);
+  const sk=boqCmpSkip(sc),skTxt=sk.size?' <span style="color:var(--text3)">· ไม่คิด '+sk.size+' รายการ</span>':'';
   let stat;
-  if(!nMiss)stat=' <span style="color:#34d399">(ราคาครบ)</span>';
-  else if(st&&st.acc)stat=' <span style="color:var(--amber)"><i class="ic ic-warn"></i> ยอมรับราคาไม่ครบ ('+missTxt.replace(/ยังไม่มี/g,'ขาด')+') = '+bqF2(st.pp.price)+'</span> <span class="bq-lnk" style="color:var(--red)" data-act="cmpacc0" data-s="'+esc(sub)+'">ยกเลิกการยอมรับ</span>';
-  else stat=' <span class="bq-warn">('+missTxt+')</span>'+(st&&st.pp.price?' <span style="color:var(--text2)">ราคาชั่วคราว '+bqF2(st.pp.price)+' — ยังไม่รวมในยอด</span> <span class="bq-lnk" data-act="cmpacc" data-s="'+esc(sub)+'">ยอมรับราคานี้ (ขาด '+nMiss+')</span>':'')+(st&&st.stale?' <span class="bq-warn">รายการที่ขาดเปลี่ยนไป กรุณายืนยันใหม่</span>':'');
+  if(!nMiss)stat=' <span style="color:#34d399">(ราคาครบ)</span>'+skTxt;
+  else if(st&&st.acc)stat=' <span style="color:var(--amber)"><i class="ic ic-warn"></i> ยอมรับราคาไม่ครบ ('+missTxt.replace(/ยังไม่มี/g,'ขาด')+') = '+bqF2(st.pp.price)+'</span>'+skTxt+' <span class="bq-lnk" data-act="cmpacc2skip" data-s="'+esc(sub)+'" title="เปลี่ยนรายการที่ขาดเป็น &quot;ไม่คิด (ผู้ประมาณเลือก)&quot;">เปลี่ยนเป็นไม่คิดรายการที่ขาด</span> <span class="bq-lnk" style="color:var(--red)" data-act="cmpacc0" data-s="'+esc(sub)+'">ยกเลิกการยอมรับ</span>';
+  else stat=' <span class="bq-warn">('+missTxt+')</span>'+skTxt+(st&&st.pp.price?' <span style="color:var(--text2)">ราคาชั่วคราว '+bqF2(st.pp.price)+' — ยังไม่รวมในยอด</span> <span class="bq-lnk" data-act="cmpacc" data-s="'+esc(sub)+'">ยอมรับราคานี้ (ขาด '+nMiss+')</span>':'')+(st&&st.stale?' <span class="bq-warn">รายการที่ขาดเปลี่ยนไป กรุณายืนยันใหม่</span>':'');
   return '<details class="bq-cmp" data-dk="'+esc(dk)+'"'+(st&&st.acc?' data-acc="1"':'')+(open?' open':'')+'><summary style="font-weight:600;margin-bottom:3px;cursor:pointer">รายการวัสดุในมวลรวม '+esc(sc.code)+stat+(depth||!open?'':' — เลือกราคาพาณิชย์ ราคาสืบ หรือมวลรวมอื่นให้รายการใดก็ได้')+'</summary>'
     +all.map(l=>{
+      if(sk.has(l.index))return '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--text3)"><span style="text-decoration:line-through">'+esc(l.name)+(l.qty!==null?' × '+esc(l.qty)+' '+esc(l.unit):'')+'</span> <span>ไม่คิด (ผู้ประมาณเลือก)</span>'
+        +' <span class="bq-lnk" data-act="cmpskip0" data-s="'+esc(sub)+'" data-i="'+l.index+'">คิดกลับ</span></div>';
       const x=boqCmpLineInfo(sc,l,m,depth),lk=boqCmpLink(sc,l.index),has=!!lk,miss=(l.warnings||[]).includes('missing_price');
       let st;
       if(x)st=x.state==='ok'?'<b style="color:#34d399">'+esc(x.src)+' '+bqF2(x.price)+' บาท/'+esc(l.unit)+'</b> <span style="color:var(--text3)">('+esc(x.label)+(x.n!==undefined?' · '+x.n+' ราย'+(x.n<Survey.MIN_Q?' ไม่ครบ '+Survey.MIN_Q:''):'')+')</span>'
@@ -4615,7 +4639,8 @@ function boqCmpBlock(m,sc,depth){
         :'<span style="color:var(--text3)">× </span><input class="bq-in n" type="number" step="any" min="0" data-cqty="1" data-s="'+esc(sub)+'" data-i="'+l.index+'" value="'+esc(uq[l.index]!==undefined?uq[l.index]:'')+'" placeholder="ปริมาณ" title="ข้อมูลมวลรวมไม่ระบุปริมาณบรรทัดนี้ — กรอกปริมาณต่อ 1 '+esc((compList.find(x=>x.sub===sc.code)||{}).unit||'หน่วย')+' (ใช้เฉพาะโครงการนี้)" style="width:78px;padding:2px 6px'+(uq[l.index]===undefined?';border-color:var(--amber)':'')+'"> <span style="color:var(--text3)">'+esc(l.unit)+'</span>'+(uq[l.index]===undefined?' <span class="bq-warn">ยังไม่มีปริมาณ</span>':'');
       return '<div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span>'+esc(l.name)+' '+qtyH+'</span> '+st
         +' <span class="bq-lnk" data-act="cmpsv" data-s="'+esc(sub)+'" data-i="'+l.index+'" data-n="'+esc(l.name)+'" data-u="'+esc(l.unit)+'">'+(has?'เปลี่ยน':(miss?'เลือกราคา':'เปลี่ยนที่มาราคา'))+'</span>'
-        +(has||pr[l.index]!==undefined?' <span class="bq-lnk" style="color:var(--red)" data-act="cmpunsv" data-s="'+esc(sub)+'" data-i="'+l.index+'">เลิกผูก</span>':'')+'</div>'
+        +(has||pr[l.index]!==undefined?' <span class="bq-lnk" style="color:var(--red)" data-act="cmpunsv" data-s="'+esc(sub)+'" data-i="'+l.index+'">เลิกผูก</span>':'')
+        +' <span class="bq-lnk" style="color:var(--text3)" data-act="cmpskip" data-s="'+esc(sub)+'" data-i="'+l.index+'" title="ไม่คิดรายการนี้ในราคามวลรวม (คิดเป็น 0) — รายงานจะระบุว่า ไม่คิด (ผู้ประมาณเลือก)">ไม่คิด</span></div>'
         +(nest?'<div style="margin:3px 0 4px 14px;padding-left:8px;border-left:2px solid var(--border)">'+nest+'</div>':'')+'</div>';
     }).join('')+'</details>';
 }
@@ -4698,7 +4723,8 @@ function boqUpdateNumbers(){
     let pnote='';
     if(r.mat&&r.mat.kind==='comp'){const st=boqCmpState(r.mat,r.mat,0);
       if(st&&!st.complete&&!st.acc)pnote='<div class="bq-warn"><i class="ic ic-warn"></i> ราคาไม่ครบ ขาด '+st.missing.length+' รายการ'+(st.pp.price?' — ราคาชั่วคราว '+bqF2(st.pp.price)+' (ยังไม่รวมในยอด) <span class="bq-lnk" data-act="cmpacc" data-s="">ยอมรับราคานี้</span>':'')+'</div>';
-      else if(st&&st.acc)pnote='<div style="color:var(--amber)"><i class="ic ic-warn"></i> ยอมรับราคาไม่ครบ (ขาด '+st.missing.length+' รายการ)</div>';}
+      else if(st&&st.acc)pnote='<div style="color:var(--amber)"><i class="ic ic-warn"></i> ยอมรับราคาไม่ครบ (ขาด '+st.missing.length+' รายการ)</div>';
+      const nsk=boqCmpSkip(r.mat).size;if(nsk)pnote+='<div style="color:var(--text3)">ไม่คิด '+nsk+' รายการในมวลรวม (ผู้ประมาณเลือก)</div>';}
     const src=tr.querySelector('[data-c="src"]');
     if(src){
       const bits=[];
@@ -4881,6 +4907,13 @@ function boqBind(){
       case 'cmpsv':if(r)boqOpenLineModal(r.key,{index:+a.dataset.i,name:a.dataset.n,unit:a.dataset.u,sub:a.dataset.s||''});break;
       case 'cmpacc':if(r&&r.mat){const sc=a.dataset.s?boqScope(r.mat,a.dataset.s):r.mat;if(boqAcceptScope(r.mat,sc,a.dataset.s?1:0)){boqSave();boqRender();}}break;
       case 'cmpacc0':if(r&&r.mat){const o=a.dataset.s?boqScopeW(r.mat,a.dataset.s):r.mat;delete o.accept;boqSave();boqRender();}break;
+      case 'cmpskip':case 'cmpskip0':case 'cmpacc2skip':if(r&&r.mat){   /* ไม่คิด / คิดกลับ / เปลี่ยนรายการที่ยอมรับว่าขาดเป็นไม่คิด */
+        const o=a.dataset.s?boqScopeW(r.mat,a.dataset.s):r.mat,s=boqCmpSkip(o),act=a.dataset.act;
+        if(act==='cmpskip')s.add(+a.dataset.i);else if(act==='cmpskip0')s.delete(+a.dataset.i);
+        else (Array.isArray(o.accept)?o.accept:[]).forEach(i=>s.add(+i));
+        if(Array.isArray(o.accept)){o.accept=act==='cmpacc2skip'?[]:o.accept.filter(i=>!s.has(+i));if(!o.accept.length)delete o.accept;}
+        if(s.size)o.skip=[...s].sort((p,q)=>p-q);else delete o.skip;
+        boqSave();boqRender();}break;
       case 'cmpunsv':if(r&&r.mat){const i=a.dataset.i,o=a.dataset.s?((r.mat.sub||{})[a.dataset.s]||{}):r.mat;if(o.svlines)delete o.svlines[i];if(o.lines)delete o.lines[i];if(o.prices)delete o.prices[i];boqSave();boqRender();boqUpdateNumbers();}break;
       case 'sugmat':if(r&&boqSugApply(r,'mat')){boqSave();boqRender();}break;
       case 'suglab':if(r&&boqSugApply(r,'lab')){boqSave();boqRender();}break;
@@ -5426,6 +5459,7 @@ function boqSourcesData(){
   /* มวลรวม (ชั้นนอกและมวลรวมซ้อน) */
   const cmp={};
   const srcOf=(ln,lk,x,sc,cmpAcc)=>{
+    if(boqCmpSkip(sc).has(ln.index))return 'ไม่คิด (ผู้ประมาณเลือก)';
     if(lk&&x&&x.state==='ok'){
       if(lk.kind==='mat'){const d=(allData||[]).find(z=>z.code===lk.code);return x.src+(d&&d.province?' · '+d.province:'');}
       return x.src+(x.label?' · '+x.label:'');}
@@ -5437,10 +5471,12 @@ function boqSourcesData(){
     if(!ready)return;const c=compList.find(x=>x.sub===sc.code);if(!c)return;
     if(cmp[c.sub]){push(cmp[c.sub].used,who);return;}
     const prices=boqCmpPrices(sc,m,depth),stx=boqCmpState(sc,m,depth),res=PDB.compPrice(c.id,{prices:Object.keys(prices).length?prices:undefined,qty:boqCmpQty(sc),partial:!!(stx&&stx.acc)});if(!res)return;
-    const e=cmp[c.sub]={id:c.id,sub:c.sub,obj:c,partial:!!res.partial,missing:res.partial?res.missing.length:0,title:(c.sub+' '+c.name).trim()+(res.partial?' (ราคาไม่ครบ — ผู้ใช้ยอมรับ ขาด '+res.missing.length+' รายการ)':''),unit:c.unit||'หน่วย',total:res.price,used:[who],lines:[]};
+    const nsk=boqCmpSkip(sc).size;
+    const e=cmp[c.sub]={id:c.id,sub:c.sub,obj:c,partial:!!res.partial,missing:res.partial?res.missing.length:0,title:(c.sub+' '+c.name).trim()+(res.partial?' (ราคาไม่ครบ — ผู้ใช้ยอมรับ ขาด '+res.missing.length+' รายการ)':'')+(nsk?' (ไม่คิด '+nsk+' รายการ — ผู้ประมาณเลือก)':''),unit:c.unit||'หน่วย',total:res.price,used:[who],lines:[]};
     res.lines.forEach(ln=>{
       const lk=boqCmpLink(sc,ln.index),x=lk?boqCmpLineInfo(sc,ln,m,depth):null;
-      const price=x&&x.state==='ok'?x.price:ln.unitPrice;
+      const skd=boqCmpSkip(sc).has(ln.index),price=skd?0:(x&&x.state==='ok'?x.price:ln.unitPrice);
+      if(skd){const bl=boqCmpLines(sc).find(z=>z.index===ln.index);e.lines.push({name:ln.name,qty:bl?bl.qty:ln.qty,unit:ln.unit,price:0,amount:0,src:srcOf(ln,lk,x,sc,false),skip:true});return;}   /* ไม่นับเป็นที่มาราคาที่ใช้ */
       if(lk&&lk.kind==='mat')addC(lk.code,c.sub+' '+ln.name);
       else if(!lk&&(ln.source==='commerce'||ln.source==='commerce-fallback'))addC(ln.commodityCode,c.sub+' '+ln.name);
       if(lk&&lk.kind==='survey')addS(lk.key);
