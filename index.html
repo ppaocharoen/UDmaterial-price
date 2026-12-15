@@ -4214,6 +4214,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(window.UDAuth)hook();else window.addEventListener('udauth-loaded',hook,{once:true});
 });
 const APP_CHANGELOG=[
+  ['1.30.0','2026-12-15',['BOQ: แถว ตร.ม. / ม. ที่ผูกราคาพาณิชย์เป็นแผ่น/ก้อน/บาน แปลงหน่วยได้แล้ว — อ่านขนาดจากชื่อ (เช่น กว้าง 35 ซม. ยาว 3 เมตร = 1.05 ตร.ม./แผ่น) ใส่ในช่อง "1 แผ่น = … ตร.ม." แก้ได้','วัสดุที่มีระยะทับซ้อน/แนวปูน (กระเบื้องหลังคา ลอน ครอบ บล็อก อิฐ) ระบบไม่เสนอค่า ให้กรอกพื้นที่ที่ปูได้จริงเอง · ที่มาราคาและ Excel แสดงวิธีแปลง']],
   ['1.29.0','2026-12-11',['วัสดุมวลรวม: เลือก "ไม่คิด" รายการย่อยใดก็ได้ (รวมรายการที่มีราคาพาณิชย์) ทั้งใน BOQ และแท็บวัสดุมวลรวม — คิดเป็น 0 และรายงาน/Excel/PDF ระบุ "ไม่คิด (ผู้ประมาณเลือก)"','BOQ: มวลรวมที่ยอมรับราคาไม่ครบไว้ กด "เปลี่ยนเป็นไม่คิดรายการที่ขาด" ได้']],
   ['1.28.4','2026-12-09',['คลังราคาสืบกลางย้ายไปที่เก็บใหม่ (ข้อมูล ภาพหลักฐาน และวัสดุมวลรวมย้ายครบ) — เครื่องที่เคยตั้งค่าคลังกลางไว้จะใช้ที่เก็บใหม่อัตโนมัติ ไม่ต้องตั้งค่าใหม่']],
   ['1.28.3','2026-11-30',['BOQ: ส่วนสรุปท้ายหน้าจัดตามแบบฟอร์มหลักเกณฑ์ — ปร.1 (ก) ค่างานต้นทุน · Factor F · ค่าก่อสร้าง รายหมวด → ปร.2 (ก) ครุภัณฑ์ (ค่าครุภัณฑ์ VAT ค่าติดตั้ง VAT) → ปร.3 ค่าใช้จ่ายพิเศษ → ปร.4 (ค่าก่อสร้างตาม ปร.1 (ก) / ปร.2 (ก) / ปร.3 · รวม · คิดเพียง)','Excel ปร.4: รายการที่ 1 เปลี่ยนชื่อเป็น "ค่าก่อสร้างตาม ปร.1 (ก)" (เดิมเขียนว่าค่างานต้นทุน)']],
@@ -4455,7 +4456,8 @@ function boqCmpLineInfo(m,ln,root,depth){
   }
   const d=(typeof allData!=='undefined'?allData:[]).find(x=>x.code===l.code);
   if(!d||d.price===null||d.price===undefined)return {state:'missing',label:l.code,warn:'ไม่พบราคาพาณิชย์รหัส '+l.code+' เดือนนี้'};
-  const cx=convertPriceX(d.price,d.unit,ln.unit,d.name,ln.name);
+  let cx=convertPriceX(d.price,d.unit,ln.unit,d.name,ln.name);
+  if((!cx||!cx.ok)&&UDPrice.units.perSuggest){const g=UDPrice.units.perSuggest(d.unit,d.name,ln.unit);if(g&&g.per>0)cx=UDPrice.units.convertPer(d.price,d.unit,ln.unit,g.per,'ตามขนาดในชื่อ: '+g.how);else if(g)return {state:'badunit',label:d.name,warn:g.warn+' — ผูกราคาสืบหรือกรอกราคาเองแทน'};}
   if(!cx||!cx.ok||cx.price===null)return {state:'badunit',label:d.name,warn:'แปลงหน่วย '+d.unit+' เป็น '+ln.unit+' ไม่ได้'};
   return {state:'ok',price:cx.price,label:d.name,src:'พาณิชย์ '+d.code+(cx.how?' · '+cx.how:'')};
 }
@@ -4490,6 +4492,7 @@ function boqCalcInput(b){
     const m=r.mat||{kind:''},l=r.lab||{kind:''};
     const ref={kind:(m.kind==='mat'||m.kind==='comp')?m.kind:'user'};
     if(ref.kind!=='user')ref.code=m.code;
+    if(m.kind==='mat'&&+m.per>0)ref.per=+m.per;
     if(m.kind==='comp'){const cp=boqCmpPrices(m);if(Object.keys(cp).length)ref.prices=cp;const cq=boqCmpQty(m);if(cq)ref.qty=cq;const st=boqCmpState(m,m,0);if(st&&st.acc)ref.partial=true;}
     if(l.kind==='wage'){ref.wage_code=l.code;if(boqLabAreaApplies(r)){const ar=boqLabArea(r);if(ar>0){ref.wages=[{code:l.code,per:'area'}];ref.area=ar;}}}
     ref.chk=true;if(l.kind==='none')ref.lab_none=true;
@@ -4644,6 +4647,21 @@ function boqCmpBlock(m,sc,depth){
         +(nest?'<div style="margin:3px 0 4px 14px;padding-left:8px;border-left:2px solid var(--border)">'+nest+'</div>':'')+'</div>';
     }).join('')+'</details>';
 }
+/* ค่าวัสดุพาณิชย์เป็นแผ่น/ก้อน/บาน แต่แถวเป็น ตร.ม./ม. → ช่อง "ปริมาณต่อหน่วยพาณิชย์" (ค่าเสนอจากขนาดในชื่อ แก้ได้ — Earth 15 ธ.ค. 2569) */
+function boqPerInfo(r){
+  const m=r&&r.mat;if(!m||m.kind!=='mat'||!m.code||!UDPrice.units.perSuggest||typeof allData==='undefined')return null;
+  const d=allData.find(x=>x.code===m.code);if(!d)return null;
+  const g=UDPrice.units.perSuggest(d.unit,d.name,r.unit);if(!g)return null;
+  return Object.assign(g,{user:+m.per>0?+m.per:0});
+}
+function boqPerHtml(r){
+  const g=boqPerInfo(r);if(!g)return '';
+  const what=g.dim==='area'?'พื้นที่':'ความยาว';
+  const note=g.user?'(ผู้ประมาณกำหนด'+(g.per&&g.per!==g.user?' — ตามขนาดในชื่อ = '+g.per:'')+')':g.per?'(ตามขนาดในชื่อ: '+esc(g.how)+' — แก้ได้)':'<b style="color:var(--amber)">'+(g.lapped?'วัสดุมีระยะทับซ้อน/แนวปูน — กรอก'+what+'ที่ปูได้จริง':'ชื่อสินค้าไม่บอกขนาด — กรอก'+what)+'</b>';
+  return '<div style="margin-top:4px;font-size:12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap" data-perbox="1"><span style="color:var(--text2)">ค่าวัสดุ: 1 '+esc(g.from)+' =</span>'
+    +'<input class="bq-in n" type="number" step="any" min="0" data-per="1" style="max-width:90px" value="'+esc(g.user||g.per||'')+'" placeholder="'+esc(g.to)+'">'
+    +'<span style="color:var(--text2)">'+esc(g.to)+'</span><span data-c="pert" style="color:var(--text3)">'+note+'</span></div>';
+}
 function boqAreaHtml(r){
   const l=r.lab,g=boqAreaGuess(r),a=boqLabArea(r),w=PDB.wage(l.code);
   return '<div style="margin-top:4px;font-size:12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap" data-areabox="1"><span style="color:var(--text2)">ค่าแรง '+esc(w.unit)+' → แปลงเป็นต่อ '+esc(r.unit)+': พื้นที่ต่อ '+esc(r.unit)+' (ตร.ม.)</span>'
@@ -4655,7 +4673,7 @@ function boqRowHtml(r,n,p){
   const ml=m.kind==='mat'?'พาณิชย์':m.kind==='comp'?'มวลรวม':m.kind==='survey'?'ราคาสืบ':m.kind==='manual'?'กรอกเอง':m.kind==='none'?'ไม่มีค่าวัสดุ':m.kind==='pct'?(+m.pct||0)+'% ของ'+(boqPctOfTxt(boqGet(),m)||'รายการอื่น'):'ผูกวัสดุ';
   const ll=l.kind==='wage'?'ว.480':l.kind==='manual'?'กรอกเอง':l.kind==='none'?'ไม่มีค่าแรง':l.kind==='pctmat'?(+l.pct||0)+'% ของค่าวัสดุ':'ผูกค่าแรง';
   return `<tr data-k="${esc(r.key)}"><td style="color:var(--text3)">${n}</td>
-    <td><input class="bq-in" data-f="name" value="${esc(r.name)}" placeholder="ชื่อรายการ"><div class="bq-src" data-c="src"></div>${tkFromHtml(r)}${boqCmpPanel(r)}${m.kind==='manual'?'<input class="bq-in" data-note="mat" style="margin-top:4px;font-size:12px" placeholder="รายละเอียดค่าวัสดุที่กรอกเอง — วิธีคิด / ที่มาคร่าว ๆ (ไปแสดงในชีตที่มาของราคา)" value="'+esc(m.note||'')+'">':''}${boqLabAreaApplies(r)?boqAreaHtml(r):''}${l.kind==='manual'?'<input class="bq-in" data-note="lab" style="margin-top:4px;font-size:12px" placeholder="รายละเอียดค่าแรงที่กรอกเอง — วิธีคิด / ที่มาคร่าว ๆ (ไปแสดงในชีตที่มาของราคา)" value="'+esc(l.note||'')+'">':''}</td>
+    <td><input class="bq-in" data-f="name" value="${esc(r.name)}" placeholder="ชื่อรายการ"><div class="bq-src" data-c="src"></div>${tkFromHtml(r)}${boqCmpPanel(r)}${m.kind==='manual'?'<input class="bq-in" data-note="mat" style="margin-top:4px;font-size:12px" placeholder="รายละเอียดค่าวัสดุที่กรอกเอง — วิธีคิด / ที่มาคร่าว ๆ (ไปแสดงในชีตที่มาของราคา)" value="'+esc(m.note||'')+'">':''}${boqPerHtml(r)}${boqLabAreaApplies(r)?boqAreaHtml(r):''}${l.kind==='manual'?'<input class="bq-in" data-note="lab" style="margin-top:4px;font-size:12px" placeholder="รายละเอียดค่าแรงที่กรอกเอง — วิธีคิด / ที่มาคร่าว ๆ (ไปแสดงในชีตที่มาของราคา)" value="'+esc(l.note||'')+'">':''}</td>
     <td>${tkQtyCell(r)}</td>
     <td><input class="bq-in" data-f="unit" value="${esc(r.unit||'')}"></td>
     <td class="r"><div class="bq-pri"><span data-c="matu"></span><span class="bq-lnk" data-act="pickmat">${ml}</span></div></td><td class="r" data-c="mata"></td>
@@ -4836,6 +4854,7 @@ function boqBind(){
     const b=boqGet();if(!b)return;const t=e.target;
     if(t.dataset.bi){b.info[t.dataset.bi]=t.value;boqSaveSoon();if(t.dataset.bi==='mode'||t.dataset.bi==='roundTo'||t.dataset.bi==='vat')boqUpdateNumbers();if(t.dataset.bi==='mode')boqRender();return;}
     if(t.dataset.bf){b.factor[t.dataset.bf]=t.value===''?0:+t.value;boqSaveSoon();boqUpdateNumbers();return;}
+    if(t.dataset.per){const tr=t.closest('tr[data-k]'),rw=tr&&b.rows.find(x=>x.key===tr.dataset.k);if(rw&&rw.mat&&rw.mat.kind==='mat'){const g=boqPerInfo(rw),v=t.value===''?0:+t.value;if(v>0&&!(g&&g.per&&Math.abs(v-g.per)<1e-9))rw.mat.per=v;else delete rw.mat.per;boqSaveSoon();boqUpdateNumbers();const ct=tr.querySelector('[data-c="pert"]');if(ct)ct.textContent=rw.mat.per?'(ผู้ประมาณกำหนด)':'';}return;}
     if(t.dataset.area){const tr=t.closest('tr[data-k]'),rw=tr&&b.rows.find(x=>x.key===tr.dataset.k);if(rw&&rw.lab){rw.lab.area=t.value===''?'':+t.value;boqSaveSoon();boqUpdateNumbers();const ct=tr.querySelector('[data-c="areat"]');if(ct)ct.textContent='';}return;}
     if(t.dataset.waste!==undefined){const tr=t.closest('tr[data-k]'),rw=tr&&b.rows.find(x=>x.key===tr.dataset.k);if(rw){rw.waste=t.value===''?0:Math.max(0,+t.value||0);tkSync(b);/* ทุกแถวที่รับจากใบถอดปริมาณ — ลวดผูกเหล็กเปลี่ยนตาม % เผื่อของเหล็ก */document.querySelectorAll('#bq-body tr[data-k]').forEach(t2=>{const r2=b.rows.find(x=>x.key===t2.dataset.k);if(!r2)return;const q=t2.querySelector('[data-f="qtyro"]');if(q)q.value=r2.qty;const fr=t2.querySelector('.tk-from');if(fr)fr.outerHTML=tkFromHtml(r2);});boqSaveSoon();boqUpdateNumbers();}return;}
     if(t.dataset.note){const tr=t.closest('tr[data-k]'),rw=tr&&b.rows.find(x=>x.key===tr.dataset.k),o=rw&&(t.dataset.note==='lab'?rw.lab:rw.mat);if(o){o.note=t.value;boqSaveSoon();}return;}
@@ -4860,7 +4879,7 @@ function boqBind(){
   });
   body.addEventListener('change',e=>{   /* ปริมาณปัด 2 ตำแหน่งตอนกรอกเสร็จ — ตัวเลขที่เห็น = ตัวเลขที่ใช้คูณ */
     const t=e.target;
-    if(t.dataset.f==='unit'||t.dataset.f==='name'){const b0=boqGet(),tr0=t.closest('tr[data-k]'),r0=b0&&tr0&&b0.rows.find(x=>x.key===tr0.dataset.k);if(r0&&!!tr0.querySelector('[data-areabox]')!==boqLabAreaApplies(r0)){boqRender();return;}}
+    if(t.dataset.f==='unit'||t.dataset.f==='name'){const b0=boqGet(),tr0=t.closest('tr[data-k]'),r0=b0&&tr0&&b0.rows.find(x=>x.key===tr0.dataset.k);if(r0&&(!!tr0.querySelector('[data-areabox]')!==boqLabAreaApplies(r0)||!!tr0.querySelector('[data-perbox]')!==!!boqPerInfo(r0))){boqRender();return;}}
     if(t.dataset.pf&&['qty','price','install','amount'].includes(t.dataset.pf)&&t.value!==''){
       const b=boqGet(),ptr=t.closest('tr[data-pk]');if(!b||!ptr)return;const [pk,key]=ptr.dataset.pk.split(':');
       const pr=(b[pk]||[]).find(x=>x.key===key);if(!pr)return;pr[t.dataset.pf]=BoqCalc.r2(+t.value);t.value=pr[t.dataset.pf];boqSave();boqUpdateNumbers();return;
