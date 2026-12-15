@@ -4214,6 +4214,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(window.UDAuth)hook();else window.addEventListener('udauth-loaded',hook,{once:true});
 });
 const APP_CHANGELOG=[
+  ['1.30.1','2026-12-15',['Excel ชีต Factor F: หัวกระดาษอ้างหนังสือ ว 481 ลว. 26 มิ.ย. 2569 และอัตราดอกเบี้ยเงินกู้ร้อยละ 6 ตามตารางที่ใช้คำนวณ (เดิมเป็นข้อความแม่แบบว่าร้อยละ 7) · อัตราดอกเบี้ย/VAT ในหน้าสรุปดึงจากตาราง Factor F']],
   ['1.30.0','2026-12-15',['BOQ: แถว ตร.ม. / ม. ที่ผูกราคาพาณิชย์เป็นแผ่น/ก้อน/บาน แปลงหน่วยได้แล้ว — อ่านขนาดจากชื่อ (เช่น กว้าง 35 ซม. ยาว 3 เมตร = 1.05 ตร.ม./แผ่น) ใส่ในช่อง "1 แผ่น = … ตร.ม." แก้ได้','วัสดุที่มีระยะทับซ้อน/แนวปูน (กระเบื้องหลังคา ลอน ครอบ บล็อก อิฐ) ระบบไม่เสนอค่า ให้กรอกพื้นที่ที่ปูได้จริงเอง · ที่มาราคาและ Excel แสดงวิธีแปลง']],
   ['1.29.0','2026-12-11',['วัสดุมวลรวม: เลือก "ไม่คิด" รายการย่อยใดก็ได้ (รวมรายการที่มีราคาพาณิชย์) ทั้งใน BOQ และแท็บวัสดุมวลรวม — คิดเป็น 0 และรายงาน/Excel/PDF ระบุ "ไม่คิด (ผู้ประมาณเลือก)"','BOQ: มวลรวมที่ยอมรับราคาไม่ครบไว้ กด "เปลี่ยนเป็นไม่คิดรายการที่ขาด" ได้']],
   ['1.28.4','2026-12-09',['คลังราคาสืบกลางย้ายไปที่เก็บใหม่ (ข้อมูล ภาพหลักฐาน และวัสดุมวลรวมย้ายครบ) — เครื่องที่เคยตั้งค่าคลังกลางไว้จะใช้ที่เก็บใหม่อัตโนมัติ ไม่ต้องตั้งค่าใหม่']],
@@ -5563,7 +5564,7 @@ function boqFormData(b,T){
   return {mode:repair?'repair':(est?'estimate':'central'),vat:repair?i.vat!=='0':undefined,roundTo:+i.roundTo>0?+i.roundTo:1000,
     project:{name:i.name||'',location:i.location||'',agency:i.agency||'',drawing_no:i.drawing_no||'',calc_date:i.date||''},
     people,sections,
-    factor:{F:T.ff.F,advance:+fc.advance||0,retention:+fc.retention||0,loanShare:(+fc.loanPct||0)/100,table:FactorF.TABLES['adv'+(+fc.advance||0)+'_ret'+(+fc.retention||0)]||[]},
+    factor:{F:T.ff.F,interest:FactorF.INTEREST,vat:FactorF.VAT,ref:FactorF.REF,advance:+fc.advance||0,retention:+fc.retention||0,loanShare:(+fc.loanPct||0)/100,table:FactorF.TABLES['adv'+(+fc.advance||0)+'_ret'+(+fc.retention||0)]||[]},
     pr2:(repair?[]:b.pr2||[]).map(x=>({name:x.name,qty:+x.qty||0,unit:x.unit,price:+x.price||0,install:+x.install||0})),
     pr3:(repair?[]:b.pr3||[]).map(x=>({name:x.name,qty:+x.qty||0,unit:x.unit,amount:+x.amount||0,note:x.note})),
     sources:boqSourcesData(),
